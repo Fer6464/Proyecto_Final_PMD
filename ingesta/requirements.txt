@@ -1,0 +1,6 @@
+pdfplumber
+requests
+shapely
+kafka-python
+# solo para satelite_gee.py
+earthengine-api
