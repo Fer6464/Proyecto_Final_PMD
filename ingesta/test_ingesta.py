@@ -43,4 +43,8 @@ for anio in range(2020, 2027):  # ningún año entero sin lluvia
 assert all(0 <= float(f["lluvia_mm"]) < 2000 for f in clima if f["lluvia_mm"])
 assert all(0 <= float(f["humedad"]) <= 100 for f in clima if f["humedad"])
 
+satelite = leer_csv(DATOS / "satelite.csv")
+assert len(satelite) == len({(f["provincia_cod"], f["anio"], f["semana_epi"]) for f in satelite})
+assert all(0 <= float(f["pct_agua"]) <= 100 for f in satelite if f["pct_agua"])
+
 print("OK")

@@ -12,6 +12,7 @@ agua permanente (ríos, mar, lagos) del JRC Global Surface Water.
 import argparse
 import datetime as dt
 import json
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import ee
 
@@ -55,16 +56,31 @@ def main():
     hechas = {(int(f["anio"]), int(f["semana_epi"])) for f in filas}
 
     hoy = dt.date.today()
+    pendientes = []
     for anio in range(args.desde, hoy.year + 1):
         semanas = (inicio_anio_epi(anio + 1) - inicio_anio_epi(anio)).days // 7
-        for semana in range(1, semanas + 1):
-            if (anio, semana) in hechas or fin_semana(anio, semana) >= hoy:
+        pendientes += [(anio, s) for s in range(1, semanas + 1)
+                       if (anio, s) not in hechas and fin_semana(anio, s) < hoy]
+    print(f"{len(pendientes)} semanas por consultar", flush=True)
+
+    def semana_completa(clave):
+        anio, semana = clave
+        nuevas = []
+        for f in consultar(anio, semana, provincias).getInfo()["features"]:
+            p = f["properties"]
+            media = p.get("mean")
+            nuevas.append({"provincia_cod": p["provincia_cod"], "anio": anio, "semana_epi": semana,
+                           "pct_agua": "" if media is None else round(media * 100, 4)})
+        return nuevas
+
+    with ThreadPoolExecutor(6) as pool:
+        for futuro in as_completed([pool.submit(semana_completa, c) for c in pendientes]):
+            try:
+                filas += futuro.result()
+            except ee.EEException as e:  # se reintenta al volver a ejecutar
+                print("FALLO:", e, flush=True)
                 continue
-            for f in consultar(anio, semana, provincias).getInfo()["features"]:
-                p = f["properties"]
-                media = p.get("mean")
-                filas.append({"provincia_cod": p["provincia_cod"], "anio": anio, "semana_epi": semana,
-                              "pct_agua": "" if media is None else round(media * 100, 4)})
+            filas.sort(key=lambda f: (int(f["anio"]), int(f["semana_epi"]), f["provincia_cod"]))
             escribir_csv(salida, filas)  # se guarda cada semana: si se corta, se retoma
 
 
