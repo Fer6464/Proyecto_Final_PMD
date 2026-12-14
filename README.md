@@ -39,6 +39,8 @@ La primera vez tarda unos minutos (descarga imágenes y construye la de Spark). 
 4. `spark-streaming` queda escuchando Kafka y publica alertas.
 5. `productor` reproduce 2025–2026 (una semana cada 3 s, ≈5 min en total).
 
+Entrar al dashboard luego de levantar todo el docker: http://localhost:8000
+
 Ver el estado y los logs:
 
 ```bash
