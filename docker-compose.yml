@@ -1,0 +1,181 @@
+# Sistema de alerta temprana de brotes post-inundación — clúster HDFS + Kafka + Spark
+#
+#   docker compose up -d --build        <- levanta TODO con un solo comando
+#
+# Orden de arranque (lo maneja depends_on):
+#   namenode, datanode, kafka, spark-master, spark-worker
+#   -> hdfs-init (crea /raw /processed /models y sube los CSV)  +  kafka-init (crea los tópicos)
+#   -> spark-batch (variables en Parquet)  -> spark-streaming (alertas)  -> productor (reproduce 2025–2026)
+#
+# Interfaces web:  HDFS http://localhost:9870 | Spark master http://localhost:8080
+#                  Spark UI del streaming http://localhost:4040 | Kafka UI http://localhost:8090 (perfil "ui")
+
+x-spark: &spark
+  build: ./docker/spark
+  image: pmd-spark:3.5.3
+  volumes:
+    - ./:/opt/proyecto
+  networks: [pmd]
+
+services:
+  # ------------------------------------------------------------------ HDFS
+  namenode:
+    image: apache/hadoop:3.4.1
+    container_name: namenode
+    hostname: namenode
+    command: ["hdfs", "namenode"]
+    env_file: ./docker/hadoop.env
+    environment:
+      ENSURE_NAMENODE_DIR: /tmp/hadoop/dfs/name
+      HDFS-SITE.XML_dfs.namenode.name.dir: /tmp/hadoop/dfs/name
+    ports:
+      - "9870:9870"   # interfaz web de HDFS
+    networks: [pmd]
+
+  datanode:
+    image: apache/hadoop:3.4.1
+    container_name: datanode
+    hostname: datanode
+    command: ["hdfs", "datanode"]
+    env_file: ./docker/hadoop.env
+    environment:
+      HDFS-SITE.XML_dfs.datanode.data.dir: /tmp/hadoop/dfs/data
+    depends_on: [namenode]
+    networks: [pmd]
+
+  hdfs-init:
+    image: apache/hadoop:3.4.1
+    container_name: hdfs-init
+    env_file: ./docker/hadoop.env
+    command: ["bash", "/scripts/hdfs-init.sh"]   # sin tocar el entrypoint: así se genera la config de HDFS
+    volumes:
+      - ./docker/hdfs-init.sh:/scripts/hdfs-init.sh:ro
+      - ./data:/datos:ro
+    depends_on: [namenode, datanode]
+    restart: "no"
+    networks: [pmd]
+
+  # ------------------------------------------------------------------ Kafka (modo KRaft, sin Zookeeper)
+  kafka:
+    image: apache/kafka:3.9.1
+    container_name: kafka
+    hostname: kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: "-Xmx384m -Xms256m"
+    ports:
+      - "9094:9094"   # para conectarse desde la Mac (dashboard): localhost:9094
+    networks: [pmd]
+
+  kafka-init:
+    image: apache/kafka:3.9.1
+    container_name: kafka-init
+    entrypoint: ["bash", "/scripts/kafka-init.sh"]
+    volumes:
+      - ./docker/kafka-init.sh:/scripts/kafka-init.sh:ro
+    depends_on: [kafka]
+    restart: "no"
+    networks: [pmd]
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: kafka-ui
+    profiles: ["ui"]         # opcional: docker compose --profile ui up -d
+    environment:
+      KAFKA_CLUSTERS_0_NAME: pmd
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    ports:
+      - "8090:8080"
+    depends_on: [kafka]
+    networks: [pmd]
+
+  # ------------------------------------------------------------------ Spark (standalone: 1 master + 1 worker)
+  spark-master:
+    <<: *spark
+    container_name: spark-master
+    hostname: spark-master
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master"]
+    environment:
+      SPARK_DAEMON_MEMORY: 256m
+    ports:
+      - "8080:8080"   # interfaz web del master
+      - "7077:7077"
+
+  spark-worker:
+    <<: *spark
+    container_name: spark-worker
+    hostname: spark-worker
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077"]
+    environment:
+      SPARK_WORKER_CORES: 2
+      SPARK_WORKER_MEMORY: 1536m
+      SPARK_DAEMON_MEMORY: 256m
+    ports:
+      - "8081:8081"
+    depends_on: [spark-master]
+
+  # Job batch: limpieza + integración + variables -> HDFS /processed (corre una vez y termina)
+  spark-batch:
+    <<: *spark
+    container_name: spark-batch
+    hostname: spark-batch
+    user: root
+    command: >
+      spark-submit --master spark://spark-master:7077
+      --driver-memory 768m --executor-memory 768m
+      --conf spark.driver.host=spark-batch --conf spark.driver.bindAddress=0.0.0.0
+      --py-files /opt/proyecto/spark/variables.py
+      /opt/proyecto/spark/batch_variables.py
+      --hdfs hdfs://namenode:8020 --csv-local /opt/proyecto/salida
+    depends_on:
+      spark-worker: {condition: service_started}
+      hdfs-init: {condition: service_completed_successfully}
+    restart: "no"
+
+  # Structured Streaming: Kafka -> riesgo -> alertas-riesgo (se queda corriendo)
+  spark-streaming:
+    <<: *spark
+    container_name: spark-streaming
+    hostname: spark-streaming
+    user: root
+    command: >
+      spark-submit --master spark://spark-master:7077
+      --driver-memory 768m --executor-memory 768m
+      --conf spark.driver.host=spark-streaming --conf spark.driver.bindAddress=0.0.0.0
+      --py-files /opt/proyecto/spark/variables.py
+      /opt/proyecto/spark/streaming_alertas.py
+      --hdfs hdfs://namenode:8020 --kafka kafka:9092 --salida-local /opt/proyecto/salida
+    ports:
+      - "4040:4040"   # Spark UI con los jobs del streaming
+    depends_on:
+      spark-batch: {condition: service_completed_successfully}
+      kafka-init: {condition: service_completed_successfully}
+    restart: on-failure
+
+  # Productor de la parte A: reproduce 2025–2026 como si llegara en tiempo real (1 semana cada 3 s)
+  productor:
+    <<: *spark
+    container_name: productor
+    user: root
+    working_dir: /opt/proyecto/ingesta
+    command: ["python3", "productor.py", "--servidor", "kafka:9092", "--desde", "2025", "--pausa", "3"]
+    depends_on:
+      kafka-init: {condition: service_completed_successfully}
+      spark-streaming: {condition: service_started}
+    restart: "no"
+
+networks:
+  pmd:
+    name: pmd
