@@ -1,0 +1,40 @@
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-icon" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M12 2L4 5v6c0 5.55 3.84 10.74 8 12 4.16-1.26 8-6.45 8-12V5l-8-3z"/>
+        <path d="M12 8v4"/><path d="M12 16h.01"/>
+      </svg>
+    </div>
+    <div>
+      <h1>Sistema de Alerta Temprana de Brotes</h1>
+      <p class="subtitle">Vigilancia post-inundación · Ecuador (HDFS + Kafka + Spark)</p>
+    </div>
+  </div>
+
+  <div class="controls">
+    <span id="badge-fuente" class="status-pill status-wait">
+      <span class="dot"></span>
+      <span id="texto-fuente">Conectando…</span>
+    </span>
+
+    <div class="control-group">
+      <label for="select-enfermedad">Enfermedad</label>
+      <select id="select-enfermedad">
+        <option value="dengue" {% if enfermedad == "dengue" %}selected{% endif %}>Dengue</option>
+        <option value="leptospirosis" {% if enfermedad == "leptospirosis" %}selected{% endif %}>Leptospirosis</option>
+      </select>
+    </div>
+
+    <div class="control-group">
+      <label for="select-semana">Semana Epi</label>
+      <select id="select-semana">
+        <option value="">Última disponible</option>
+      </select>
+    </div>
+
+    <button id="btn-refresh" class="btn-ghost" type="button" title="Actualizar ahora">
+      Actualizar
+    </button>
+  </div>
+</header>

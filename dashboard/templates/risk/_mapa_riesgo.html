@@ -1,0 +1,24 @@
+<section class="card panel-mapa">
+  <div class="card-header">
+    <div>
+      <h2>Mapa de riesgo por provincia</h2>
+      <p class="card-desc">Nivel de probabilidad de brote a 2–4 semanas. Haz clic en una provincia para filtrar la serie temporal.</p>
+    </div>
+    <div class="map-actions">
+      <button id="btn-zoom-ecuador" class="btn-chip active" type="button">Continental</button>
+      <button id="btn-zoom-galapagos" class="btn-chip" type="button">Galápagos</button>
+    </div>
+  </div>
+
+  <div class="map-wrapper">
+    <div id="mapa-ecuador"></div>
+    <div class="map-legend">
+      <span class="legend-title">Nivel de riesgo</span>
+      <div class="legend-items">
+        <span><i class="swatch swatch-alto"></i> Alto (&ge; 0.66)</span>
+        <span><i class="swatch swatch-medio"></i> Medio (0.33 – 0.65)</span>
+        <span><i class="swatch swatch-bajo"></i> Bajo (&lt; 0.33)</span>
+      </div>
+    </div>
+  </div>
+</section>

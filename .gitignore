@@ -2,3 +2,8 @@ data/raw/
 __pycache__/
 dashboard/.venv/
 salida/
+dashboard/.env
+dashboard/config/__pycache__/
+dashboard/db.sqlite3
+*.pyc
+

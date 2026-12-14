@@ -192,7 +192,27 @@ services:
       kafka-init: {condition: service_completed_successfully}
       spark-streaming: {condition: service_started}
     restart: "no"
-
+  
+  # Dashboard web (Django): lee alertas en vivo de salida/ y geojson de data/
+  dashboard:
+    build: ./dashboard
+    container_name: dashboard
+    ports:
+      - "8000:8000"
+    environment:
+      DJANGO_DEBUG: "True"
+      DJANGO_ALLOWED_HOSTS: "*"
+      SALIDA_DIR: /opt/proyecto/salida
+      DATA_DIR: /opt/proyecto/data
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    volumes:
+      - ./dashboard:/app
+      - ./salida:/opt/proyecto/salida:ro
+      - ./data:/opt/proyecto/data:ro
+    depends_on:
+      spark-streaming: {condition: service_started}
+    restart: unless-stopped
+    networks: [pmd]
 networks:
   pmd:
     name: pmd

@@ -1,5 +1,552 @@
 <!DOCTYPE html>
 <html lang="es">
-<head><meta charset="UTF-8"><title>Alerta de brotes</title></head>
-<body><h1>Dashboard de riesgo de brotes</h1></body>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Alerta Temprana de Brotes — Dashboard</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #16171a;
+      --surface: #1e2024;
+      --surface-2: #25282e;
+      --border: #32363f;
+      --text: #eef1f6;
+      --muted: #9aa3b2;
+      --alto: #ef4444;
+      --medio: #f59e0b;
+      --bajo: #22c55e;
+      --rain: #38bdf8;
+      --accent: #6366f1;
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.4;
+    }
+
+    .container {
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 18px 20px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 18px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon {
+      width: 40px; height: 40px; border-radius: 10px;
+      background: linear-gradient(135deg, #ef4444, #f59e0b);
+      display: grid; place-items: center; color: #fff; flex-shrink: 0;
+    }
+    .topbar h1 { margin: 0; font-size: 1.15rem; font-weight: 700; }
+    .subtitle { margin: 2px 0 0; font-size: 0.82rem; color: var(--muted); }
+
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .control-group { display: flex; align-items: center; gap: 6px; }
+    .control-group label { font-size: 0.78rem; color: var(--muted); }
+    select, .search-input {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.84rem;
+      outline: none;
+    }
+    select:focus, .search-input:focus { border-color: var(--rain); }
+
+    .btn-ghost, .btn-chip {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 0.82rem;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .btn-ghost:hover, .btn-chip:hover { background: #2f333c; border-color: #4b5262; }
+    .btn-chip.active { background: #2d3748; border-color: var(--rain); color: #fff; }
+
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 5px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 600;
+      border: 1px solid var(--border); background: var(--surface-2);
+    }
+    .status-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--medio); }
+    .status-live .dot { background: var(--bajo); box-shadow: 0 0 8px var(--bajo); }
+    .status-wait .dot { background: var(--medio); }
+
+    /* Cards & KPIs */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+    .card-header {
+      display: flex; flex-wrap: wrap; align-items: flex-start;
+      justify-content: space-between; gap: 10px; margin-bottom: 12px;
+    }
+    .card h2 { margin: 0; font-size: 1rem; font-weight: 650; }
+    .card-desc { margin: 2px 0 0; font-size: 0.8rem; color: var(--muted); }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .kpi-card { border-left: 3px solid var(--border); }
+    .kpi-danger { border-left-color: var(--alto); }
+    .kpi-info { border-left-color: var(--accent); }
+    .kpi-rain { border-left-color: var(--rain); }
+    .kpi-warn { border-left-color: var(--medio); }
+    .kpi-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+    .kpi-value { font-size: 1.75rem; font-weight: 750; margin: 4px 0; }
+    .kpi-value-sm { font-size: 1.35rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kpi-value small { font-size: 0.9rem; font-weight: 500; color: var(--muted); }
+    .kpi-meta { font-size: 0.78rem; color: var(--muted); }
+
+    /* Main 2-column grid */
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 16px;
+      align-items: stretch;
+    }
+
+    /* Map */
+    .map-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .map-wrapper { position: relative; }
+    #mapa-ecuador {
+      width: 100%;
+      height: 460px;
+      border-radius: 10px;
+      background: #121417;
+      border: 1px solid var(--border);
+    }
+    .map-legend {
+      position: absolute; bottom: 12px; left: 12px; z-index: 500;
+      background: rgba(22, 23, 26, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px; font-size: 0.76rem;
+    }
+    .legend-title { display: block; font-weight: 600; margin-bottom: 5px; }
+    .legend-items { display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
+    .swatch {
+      display: inline-block; width: 10px; height: 10px; border-radius: 3px;
+      margin-right: 6px; vertical-align: middle;
+    }
+    .swatch-alto { background: var(--alto); }
+    .swatch-medio { background: var(--medio); }
+    .swatch-bajo { background: var(--bajo); }
+
+    /* Ranking */
+    .ranking-table-wrap { max-height: 460px; overflow-y: auto; border-radius: 8px; border: 1px solid var(--border); }
+    .ranking-table { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
+    .ranking-table thead th {
+      position: sticky; top: 0; background: var(--surface-2);
+      text-align: left; padding: 9px 10px; color: var(--muted);
+      font-weight: 600; border-bottom: 1px solid var(--border); z-index: 2;
+    }
+    .ranking-table tbody tr {
+      border-bottom: 1px solid rgba(50, 54, 63, 0.6);
+      cursor: pointer; transition: background 0.12s;
+    }
+    .ranking-table tbody tr:hover { background: #272b33; }
+    .ranking-table tbody tr.selected-row { background: rgba(56, 189, 248, 0.14); }
+    .ranking-table td { padding: 8px 10px; vertical-align: middle; }
+    .prov-name { font-weight: 600; }
+    .prov-action { display: block; font-size: 0.72rem; color: var(--muted); }
+    .empty-cell { text-align: center; color: var(--muted); padding: 24px; }
+
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px;
+      font-size: 0.72rem; font-weight: 700; text-transform: uppercase;
+    }
+    .badge-alto { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+    .badge-medio { background: rgba(245, 158, 11, 0.18); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.45); }
+    .badge-bajo { background: rgba(34, 197, 94, 0.18); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.45); }
+
+    .prob-cell { min-width: 96px; }
+    .prob-bar-bg { width: 100%; height: 6px; border-radius: 4px; background: #2d3139; overflow: hidden; margin-top: 3px; }
+    .prob-bar-fill { height: 100%; border-radius: 4px; }
+
+    /* Chart */
+    .chart-wrap { position: relative; height: 320px; width: 100%; }
+
+    .leaflet-tooltip.dark-tip {
+      background: #181a1f; color: #eef1f6; border: 1px solid #3c424f;
+      border-radius: 8px; padding: 8px 10px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    }
+
+    @media (max-width: 1100px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .main-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 600px) {
+      .kpi-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    {% include "risk/_header.html" %}
+    {% include "risk/_kpis.html" %}
+
+    <div class="main-grid">
+      {% include "risk/_mapa_riesgo.html" %}
+      {% include "risk/_ranking_provincias.html" %}
+    </div>
+
+    {% include "risk/_evolucion_temporal.html" %}
+  </main>
+
+  <script>
+    const CARTO_API_KEY = "{{ carto_api_key|escapejs }}";
+    const CARTO_STYLE = "{{ carto_style|escapejs }}" || "dark_all";
+    const ESTADO = {
+      datos: {{ datos_iniciales_json|safe }},
+      geojson: null,
+      enfermedad: "{{ enfermedad }}",
+      provincia: "ALL",
+      semana: "",
+      busqueda: "",
+      mapa: null,
+      capaGeo: null,
+      chart: null,
+    };
+
+    const COLORES = { alto: "#ef4444", medio: "#f59e0b", bajo: "#22c55e", sin: "#3b4252" };
+
+    function colorPorNivel(nivel) {
+      return COLORES[nivel] || COLORES.sin;
+    }
+
+    function mapaProvinciasPorCodigo() {
+      const m = {};
+      (ESTADO.datos.provincias || []).forEach(p => { m[p.provincia_cod] = p; });
+      return m;
+    }
+
+    function iniciarMapa() {
+      ESTADO.mapa = L.map("mapa-ecuador", { zoomControl: true }).setView([-1.65, -78.35], 6);
+
+      if (CARTO_API_KEY && !CARTO_API_KEY.startsWith("PEGA_AQUI")) {
+        L.tileLayer(
+          `https://{s}.basemaps.cartocdn.com/${CARTO_STYLE}/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(CARTO_API_KEY)}`,
+          {
+            attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
+            subdomains: "abcd",
+            maxZoom: 20,
+          }
+        ).addTo(ESTADO.mapa);
+      } else {
+        // Mapa base oscuro de respaldo si aún no se configura CARTO_API_KEY
+        L.tileLayer(
+          "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+          {
+            attribution: "Tiles &copy; Esri",
+            maxZoom: 16,
+          }
+        ).addTo(ESTADO.mapa);
+      }
+
+      fetch("/api/geojson/")
+        .then(r => r.json())
+        .then(geo => {
+          ESTADO.geojson = geo;
+          renderizarMapa();
+        })
+        .catch(err => console.error("Error cargando GeoJSON:", err));
+    }
+
+    function renderizarMapa() {
+      if (!ESTADO.mapa || !ESTADO.geojson) return;
+      if (ESTADO.capaGeo) ESTADO.mapa.removeLayer(ESTADO.capaGeo);
+
+      const indice = mapaProvinciasPorCodigo();
+
+      ESTADO.capaGeo = L.geoJSON(ESTADO.geojson, {
+        style: feature => {
+          const cod = String(feature.properties.provincia_cod || "").padStart(2, "0");
+          const info = indice[cod];
+          const seleccionada = ESTADO.provincia === cod;
+          return {
+            fillColor: info ? colorPorNivel(info.nivel) : COLORES.sin,
+            weight: seleccionada ? 3 : 1.2,
+            color: seleccionada ? "#38bdf8" : "#16171a",
+            fillOpacity: seleccionada ? 0.9 : 0.72,
+          };
+        },
+        onEachFeature: (feature, layer) => {
+          const cod = String(feature.properties.provincia_cod || "").padStart(2, "0");
+          const nombre = feature.properties.nombre || cod;
+          const info = indice[cod];
+          const htmlTip = info
+            ? `<strong>${info.nombre}</strong> (Rank #${info.ranking})<br>
+               Riesgo: <b style="color:${colorPorNivel(info.nivel)}">${info.nivel.toUpperCase()}</b> (${(info.prob_brote * 100).toFixed(1)}%)<br>
+               Casos: ${info.casos} · Umbral: ${info.umbral}<br>
+               Lluvia 4 sem: ${info.lluvia_acum_4sem} mm · Agua: ${info.pct_agua}%`
+            : `<strong>${nombre}</strong><br>Sin datos para esta semana`;
+
+          layer.bindTooltip(htmlTip, { sticky: true, className: "dark-tip" });
+          layer.on("click", () => seleccionarProvincia(cod));
+        },
+      }).addTo(ESTADO.mapa);
+    }
+
+    function renderizarKpisYEstado() {
+      const d = ESTADO.datos;
+      const k = d.kpis || {};
+      const badge = document.getElementById("badge-fuente");
+      const textoFuente = document.getElementById("texto-fuente");
+
+      if (d.fuente === "streaming") {
+        badge.className = "status-pill status-live";
+        textoFuente.textContent = `Streaming Spark · ${d.semana_activa}`;
+      } else {
+        badge.className = "status-pill status-wait";
+        textoFuente.textContent = `Respaldo local · ${d.semana_activa}`;
+      }
+
+      document.getElementById("kpi-alto").textContent = k.provincias_alto ?? 0;
+      document.getElementById("kpi-dist").textContent =
+        `Medio: ${k.provincias_medio ?? 0} · Bajo: ${k.provincias_bajo ?? 0}`;
+      document.getElementById("kpi-casos").textContent = k.total_casos ?? 0;
+      document.getElementById("kpi-semana").textContent =
+        `Semana: ${d.semana_activa}${d.semana_fin ? " (" + d.semana_fin + ")" : ""}`;
+      document.getElementById("kpi-lluvia").textContent = k.lluvia_acum_prom ?? 0;
+      document.getElementById("kpi-top-prov").textContent = k.top_provincia || "—";
+      document.getElementById("kpi-top-prob").textContent = `${k.top_prob ?? 0}%`;
+      document.getElementById("kpi-modelo").textContent = d.modelo_activo || "—";
+
+      // Actualizar selector de semanas
+      const selSem = document.getElementById("select-semana");
+      const prevSem = selSem.value;
+      selSem.innerHTML = '<option value="">Última disponible</option>' +
+        (d.semanas_disponibles || []).map(s => `<option value="${s}">${s}</option>`).join("");
+      selSem.value = ESTADO.semana || prevSem || "";
+
+      // Actualizar selector de provincias
+      const selProv = document.getElementById("select-provincia");
+      const ordenadasNombre = [...(d.provincias || [])].sort((a, b) => a.nombre.localeCompare(b.nombre));
+      selProv.innerHTML = '<option value="ALL">Todo el país (Nacional)</option>' +
+        ordenadasNombre.map(p => `<option value="${p.provincia_cod}">${p.nombre}</option>`).join("");
+      selProv.value = ESTADO.provincia;
+    }
+
+    function renderizarRanking() {
+      const tbody = document.getElementById("ranking-body");
+      const q = ESTADO.busqueda.trim().toLowerCase();
+      const filas = (ESTADO.datos.provincias || []).filter(p =>
+        !q || p.nombre.toLowerCase().includes(q)
+      );
+
+      if (!filas.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">No hay provincias para mostrar.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filas.map(p => {
+        const pct = Math.round((p.prob_brote || 0) * 100);
+        const col = colorPorNivel(p.nivel);
+        const clsSel = ESTADO.provincia === p.provincia_cod ? "selected-row" : "";
+        return `
+          <tr class="${clsSel}" data-cod="${p.provincia_cod}">
+            <td><strong>#${p.ranking}</strong></td>
+            <td>
+              <span class="prov-name">${p.nombre}</span>
+              <span class="prov-action">${p.accion}</span>
+            </td>
+            <td><span class="badge badge-${p.nivel}">${p.nivel}</span></td>
+            <td class="prob-cell">
+              <span>${pct}%</span>
+              <div class="prob-bar-bg">
+                <div class="prob-bar-fill" style="width:${pct}%;background:${col}"></div>
+              </div>
+            </td>
+            <td>${p.casos} / <span style="color:var(--muted)">${p.umbral}</span></td>
+            <td>${p.lluvia_acum_4sem} mm</td>
+          </tr>`;
+      }).join("");
+
+      tbody.querySelectorAll("tr[data-cod]").forEach(tr => {
+        tr.addEventListener("click", () => seleccionarProvincia(tr.dataset.cod));
+      });
+    }
+
+    function renderizarEvolucion() {
+      const serie = ESTADO.datos.evolucion || [];
+      const labels = serie.map(x => x.etiqueta);
+      const casos = serie.map(x => x.casos);
+      const umbral = serie.map(x => x.umbral);
+      const lluvia = serie.map(x => x.lluvia_mm);
+
+      const ctx = document.getElementById("chart-evolucion").getContext("2d");
+      if (ESTADO.chart) ESTADO.chart.destroy();
+
+      ESTADO.chart = new Chart(ctx, {
+        data: {
+          labels,
+          datasets: [
+            {
+              type: "bar",
+              label: "Lluvia semanal (mm)",
+              data: lluvia,
+              yAxisID: "yLluvia",
+              backgroundColor: "rgba(56, 189, 248, 0.32)",
+              borderColor: "rgba(56, 189, 248, 0.75)",
+              borderWidth: 1,
+              borderRadius: 4,
+              order: 3,
+            },
+            {
+              type: "line",
+              label: "Casos reportados",
+              data: casos,
+              yAxisID: "yCasos",
+              borderColor: "#ef4444",
+              backgroundColor: "rgba(239, 68, 68, 0.14)",
+              fill: true,
+              tension: 0.3,
+              pointRadius: 2.5,
+              borderWidth: 2.2,
+              order: 1,
+            },
+            {
+              type: "line",
+              label: "Umbral endémico",
+              data: umbral,
+              yAxisID: "yCasos",
+              borderColor: "#f59e0b",
+              borderDash: [6, 4],
+              tension: 0.25,
+              pointRadius: 0,
+              borderWidth: 1.6,
+              order: 2,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { labels: { color: "#d5dce6", boxWidth: 12 } },
+          },
+          scales: {
+            x: {
+              ticks: { color: "#9aa3b2", maxTicksLimit: 14 },
+              grid: { color: "rgba(255,255,255,0.05)" },
+            },
+            yCasos: {
+              type: "linear",
+              position: "left",
+              title: { display: true, text: "Casos", color: "#ef4444" },
+              ticks: { color: "#d5dce6" },
+              grid: { color: "rgba(255,255,255,0.06)" },
+            },
+            yLluvia: {
+              type: "linear",
+              position: "right",
+              title: { display: true, text: "Lluvia (mm)", color: "#38bdf8" },
+              ticks: { color: "#9aa3b2" },
+              grid: { drawOnChartArea: false },
+            },
+          },
+        },
+      });
+    }
+
+    async function refrescarDatos() {
+      const params = new URLSearchParams({
+        enfermedad: ESTADO.enfermedad,
+        provincia: ESTADO.provincia,
+        semana: ESTADO.semana,
+      });
+      try {
+        const res = await fetch(`/api/datos/?${params.toString()}`);
+        if (!res.ok) return;
+        ESTADO.datos = await res.json();
+        renderizarKpisYEstado();
+        renderizarMapa();
+        renderizarRanking();
+        renderizarEvolucion();
+      } catch (err) {
+        console.error("Error actualizando datos:", err);
+      }
+    }
+
+    function seleccionarProvincia(cod) {
+      ESTADO.provincia = ESTADO.provincia === cod ? "ALL" : cod;
+      refrescarDatos();
+    }
+
+    // Eventos UI
+    document.getElementById("select-enfermedad").addEventListener("change", e => {
+      ESTADO.enfermedad = e.target.value;
+      ESTADO.semana = "";
+      refrescarDatos();
+    });
+    document.getElementById("select-semana").addEventListener("change", e => {
+      ESTADO.semana = e.target.value;
+      refrescarDatos();
+    });
+    document.getElementById("select-provincia").addEventListener("change", e => {
+      ESTADO.provincia = e.target.value;
+      refrescarDatos();
+    });
+    document.getElementById("buscar-provincia").addEventListener("input", e => {
+      ESTADO.busqueda = e.target.value;
+      renderizarRanking();
+    });
+    document.getElementById("btn-refresh").addEventListener("click", refrescarDatos);
+
+    document.getElementById("btn-zoom-ecuador").addEventListener("click", e => {
+      ESTADO.mapa.setView([-1.65, -78.35], 6);
+      e.target.classList.add("active");
+      document.getElementById("btn-zoom-galapagos").classList.remove("active");
+    });
+    document.getElementById("btn-zoom-galapagos").addEventListener("click", e => {
+      ESTADO.mapa.setView([-0.65, -90.55], 7);
+      e.target.classList.add("active");
+      document.getElementById("btn-zoom-ecuador").classList.remove("active");
+    });
+    document.getElementById("btn-limpiar-prov").addEventListener("click", () => {
+      ESTADO.provincia = "ALL";
+      refrescarDatos();
+    });
+
+    // Arranque + actualización automática cada 30 segundos (sincronizado con Spark Streaming)
+    iniciarMapa();
+    renderizarKpisYEstado();
+    renderizarRanking();
+    renderizarEvolucion();
+    setInterval(refrescarDatos, 30000);
+  </script>
+</body>
 </html>

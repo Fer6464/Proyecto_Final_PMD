@@ -1,0 +1,27 @@
+<section class="card panel-ranking">
+  <div class="card-header">
+    <div>
+      <h2>Ranking de intervención prioritaria</h2>
+      <p class="card-desc">Provincias ordenadas según urgencia de brigadas y fumigación.</p>
+    </div>
+    <input id="buscar-provincia" class="search-input" type="search" placeholder="Filtrar provincia…">
+  </div>
+
+  <div class="ranking-table-wrap">
+    <table class="ranking-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Provincia</th>
+          <th>Riesgo</th>
+          <th>Prob. brote</th>
+          <th>Casos / Umbral</th>
+          <th>Lluvia 4s</th>
+        </tr>
+      </thead>
+      <tbody id="ranking-body">
+        <tr><td colspan="6" class="empty-cell">Cargando ranking…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>

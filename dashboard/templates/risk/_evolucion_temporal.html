@@ -1,0 +1,20 @@
+<section class="card panel-evolucion">
+  <div class="card-header">
+    <div>
+      <h2>Evolución temporal: casos frente a la lluvia</h2>
+      <p class="card-desc">Comparación semanal de casos reportados, canal endémico (umbral) y precipitación (mm).</p>
+    </div>
+    <div class="control-group">
+      <label for="select-provincia">Ámbito</label>
+      <select id="select-provincia">
+        <option value="ALL">Todo el país (Nacional)</option>
+      </select>
+      <button id="btn-limpiar-prov" class="btn-chip" type="button">Ver nacional</button>
+    </div>
+          
+  </div>
+
+  <div class="chart-wrap">
+    <canvas id="chart-evolucion"></canvas>
+  </div>
+</section>
