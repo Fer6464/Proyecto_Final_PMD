@@ -1,3 +1,4 @@
 data/raw/
 __pycache__/
 dashboard/.venv/
+salida/
