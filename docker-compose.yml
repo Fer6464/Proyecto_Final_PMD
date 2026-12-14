@@ -143,6 +143,23 @@ services:
       spark-worker: {condition: service_started}
       hdfs-init: {condition: service_completed_successfully}
     restart: "no"
+  
+  # Entrenamiento MLlib (Random Forest): /processed/variables -> /models/<enfermedad>
+  spark-train:
+    <<: *spark
+    container_name: spark-train
+    hostname: spark-train
+    user: root
+    command: >
+      spark-submit --master spark://spark-master:7077
+      --driver-memory 768m --executor-memory 768m
+      --conf spark.driver.host=spark-train --conf spark.driver.bindAddress=0.0.0.0
+      --py-files /opt/proyecto/spark/variables.py
+      /opt/proyecto/spark/entrenar_modelos.py
+      --hdfs hdfs://namenode:8020 --salida-local /opt/proyecto/salida
+    depends_on:
+      spark-batch: {condition: service_completed_successfully}
+    restart: "no"
 
   # Structured Streaming: Kafka -> riesgo -> alertas-riesgo (se queda corriendo)
   spark-streaming:
@@ -160,7 +177,7 @@ services:
     ports:
       - "4040:4040"   # Spark UI con los jobs del streaming
     depends_on:
-      spark-batch: {condition: service_completed_successfully}
+      spark-train: {condition: service_completed_successfully}
       kafka-init: {condition: service_completed_successfully}
     restart: on-failure
 
